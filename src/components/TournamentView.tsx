@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import Peer, { MediaConnection } from 'peerjs';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import Peer, { DataConnection } from 'peerjs';
 import { StreamerInfo } from '../App';
 
 interface TournamentViewProps {
@@ -14,9 +14,10 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
   const [isLive, setIsLive] = useState(false);
   const [matchTime, setMatchTime] = useState(0);
   const [scores, setScores] = useState({ player1: 0, player2: 0 });
+  const [logs, setLogs] = useState<string[]>([]);
   
   const peerRef = useRef<Peer | null>(null);
-  const callsRef = useRef<Map<string, MediaConnection>>(new Map());
+  const connectionsRef = useRef<Map<string, DataConnection>>(new Map());
   const video1Ref = useRef<HTMLVideoElement>(null);
   const video2Ref = useRef<HTMLVideoElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -24,22 +25,75 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
   const player1 = streamers[0];
   const player2 = streamers[1];
 
+  const addLog = useCallback((msg: string) => {
+    console.log('[Tournament]', msg);
+    setLogs(prev => [...prev.slice(-4), `${new Date().toLocaleTimeString()}: ${msg}`]);
+  }, []);
+
   useEffect(() => {
-    const peer = new Peer();
+    addLog('Инициализация турнирного режима...');
+    
+    const peer = new Peer({
+      debug: 2,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' },
+        ]
+      }
+    });
+    
     peerRef.current = peer;
 
-    peer.on('open', () => {
+    peer.on('open', (id) => {
+      addLog(`Мой ID: ${id}`);
+      
       // Подключаемся к обоим стримерам
       if (player1) connectToStreamer(peer, player1.id, video1Ref);
       if (player2) connectToStreamer(peer, player2.id, video2Ref);
     });
 
+    // Стример звонит нам с видео
+    peer.on('call', (call) => {
+      addLog(`Входящий звонок: ${call.peer}`);
+      call.answer();
+      
+      call.on('stream', (remoteStream) => {
+        const streamerId = call.peer.replace('stream-', '');
+        addLog(`Получен стрим: ${streamerId}`);
+        
+        setStreams(prev => new Map(prev).set(streamerId, remoteStream));
+        setConnectionStatus(prev => new Map(prev).set(streamerId, 'streaming'));
+        
+        // Устанавливаем стрим на соответствующий видео элемент
+        if (streamerId === player1?.id && video1Ref.current) {
+          video1Ref.current.srcObject = remoteStream;
+        } else if (streamerId === player2?.id && video2Ref.current) {
+          video2Ref.current.srcObject = remoteStream;
+        }
+      });
+    });
+
     peer.on('error', (err) => {
       console.error('Peer error:', err);
+      addLog(`Ошибка: ${err.type}`);
+      
+      if (err.type === 'peer-unavailable') {
+        const streamerId = err.message.match(/stream-(\d+)/)?.[1];
+        if (streamerId) {
+          setConnectionStatus(prev => new Map(prev).set(streamerId, 'not-found'));
+        }
+      }
+    });
+
+    peer.on('disconnected', () => {
+      addLog('Переподключение...');
+      peer.reconnect();
     });
 
     return () => {
-      callsRef.current.forEach(call => call.close());
+      connectionsRef.current.forEach(conn => conn.close());
       peer.destroy();
       if (timerRef.current) {
         clearInterval(timerRef.current);
@@ -47,32 +101,57 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
     };
   }, []);
 
-  const connectToStreamer = (peer: Peer, streamerId: string, videoRef: React.RefObject<HTMLVideoElement | null>) => {
+  const connectToStreamer = (
+    peer: Peer, 
+    streamerId: string, 
+    videoRef: React.RefObject<HTMLVideoElement | null>
+  ) => {
+    addLog(`Подключение к: ${streamerId}`);
     setConnectionStatus(prev => new Map(prev).set(streamerId, 'connecting'));
     
-    const fakeStream = new MediaStream();
-    const call = peer.call(`stream-${streamerId}`, fakeStream);
-    callsRef.current.set(streamerId, call);
+    const conn = peer.connect(`stream-${streamerId}`, { reliable: true });
+    connectionsRef.current.set(streamerId, conn);
 
-    call.on('stream', (remoteStream) => {
-      setStreams(prev => new Map(prev).set(streamerId, remoteStream));
+    const timeout = setTimeout(() => {
+      const currentStatus = connectionStatus.get(streamerId);
+      if (currentStatus === 'connecting') {
+        addLog(`Таймаут: ${streamerId}`);
+        setConnectionStatus(prev => new Map(prev).set(streamerId, 'timeout'));
+      }
+    }, 10000);
+
+    conn.on('open', () => {
+      clearTimeout(timeout);
+      addLog(`Подключён: ${streamerId}`);
       setConnectionStatus(prev => new Map(prev).set(streamerId, 'connected'));
+    });
+
+    conn.on('data', (data: unknown) => {
+      const msg = data as { type: string; hasStream?: boolean };
       
-      if (videoRef.current) {
-        videoRef.current.srcObject = remoteStream;
+      if (msg.type === 'streamer-info' && !msg.hasStream) {
+        setConnectionStatus(prev => new Map(prev).set(streamerId, 'waiting'));
+      } else if (msg.type === 'stream-stopped') {
+        setStreams(prev => {
+          const newMap = new Map(prev);
+          newMap.delete(streamerId);
+          return newMap;
+        });
+        setConnectionStatus(prev => new Map(prev).set(streamerId, 'connected'));
+        if (videoRef.current) {
+          videoRef.current.srcObject = null;
+        }
       }
     });
 
-    call.on('close', () => {
-      setStreams(prev => {
-        const newMap = new Map(prev);
-        newMap.delete(streamerId);
-        return newMap;
-      });
+    conn.on('close', () => {
+      clearTimeout(timeout);
+      addLog(`Отключён: ${streamerId}`);
       setConnectionStatus(prev => new Map(prev).set(streamerId, 'disconnected'));
     });
 
-    call.on('error', () => {
+    conn.on('error', () => {
+      clearTimeout(timeout);
       setConnectionStatus(prev => new Map(prev).set(streamerId, 'error'));
     });
   };
@@ -99,7 +178,7 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
   };
 
   const handleLeave = () => {
-    callsRef.current.forEach(call => call.close());
+    connectionsRef.current.forEach(conn => conn.close());
     if (peerRef.current) {
       peerRef.current.destroy();
     }
@@ -113,6 +192,16 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
   const status2 = connectionStatus.get(player2?.id) || 'connecting';
   const stream1 = streams.get(player1?.id);
   const stream2 = streams.get(player2?.id);
+
+  const getStatusEmoji = (s: string) => {
+    switch (s) {
+      case 'streaming': return '🔴';
+      case 'connected':
+      case 'waiting': return '⏳';
+      case 'connecting': return '📡';
+      default: return '❌';
+    }
+  };
 
   return (
     <div className="min-h-screen bg-black text-white overflow-hidden">
@@ -229,7 +318,6 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
       <div className="flex h-screen">
         {/* Player 1 (Left) */}
         <div className="flex-1 relative">
-          {/* Cyan border overlay */}
           <div className="absolute inset-0 border-r-4 border-cyan-500/50 pointer-events-none z-10" />
           <div className="absolute inset-0 bg-gradient-to-r from-cyan-500/10 to-transparent pointer-events-none z-10" />
           
@@ -246,18 +334,15 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
           {/* Connection status */}
           <div className="absolute top-32 left-6 z-20">
             <div className={`px-3 py-1.5 rounded-full flex items-center gap-2 ${
-              status1 === 'connected' ? 'bg-green-500/20 text-green-400' :
-              status1 === 'connecting' ? 'bg-yellow-500/20 text-yellow-400' :
+              status1 === 'streaming' ? 'bg-green-500/20 text-green-400' :
+              status1 === 'connecting' || status1 === 'connected' || status1 === 'waiting' ? 'bg-yellow-500/20 text-yellow-400' :
               'bg-red-500/20 text-red-400'
             }`}>
-              <div className={`w-2 h-2 rounded-full ${
-                status1 === 'connected' ? 'bg-green-500' :
-                status1 === 'connecting' ? 'bg-yellow-500 animate-pulse' :
-                'bg-red-500'
-              }`}></div>
+              <span>{getStatusEmoji(status1)}</span>
               <span className="text-xs uppercase font-bold">
-                {status1 === 'connected' ? 'Live' :
+                {status1 === 'streaming' ? 'Live' :
                  status1 === 'connecting' ? 'Connecting' :
+                 status1 === 'connected' || status1 === 'waiting' ? 'Waiting' :
                  'Offline'}
               </span>
             </div>
@@ -274,9 +359,11 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-cyan-900/30 to-gray-900 flex items-center justify-center">
               <div className="text-center">
-                <div className="text-8xl mb-4">{status1 === 'connecting' ? '📡' : '🎮'}</div>
+                <div className="text-8xl mb-4">{getStatusEmoji(status1)}</div>
                 <div className="text-xl text-gray-400">
-                  {status1 === 'connecting' ? 'Подключение...' : 'Ожидание стрима'}
+                  {status1 === 'connecting' ? 'Подключение...' : 
+                   status1 === 'connected' || status1 === 'waiting' ? 'Ожидаем стрим' :
+                   'Стример не найден'}
                 </div>
                 <div className="text-gray-500 mt-2 font-mono">{player1?.id}</div>
               </div>
@@ -286,7 +373,6 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
 
         {/* Player 2 (Right) */}
         <div className="flex-1 relative">
-          {/* Orange border overlay */}
           <div className="absolute inset-0 border-l-4 border-orange-500/50 pointer-events-none z-10" />
           <div className="absolute inset-0 bg-gradient-to-l from-orange-500/10 to-transparent pointer-events-none z-10" />
           
@@ -303,18 +389,15 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
           {/* Connection status */}
           <div className="absolute top-32 right-6 z-20">
             <div className={`px-3 py-1.5 rounded-full flex items-center gap-2 ${
-              status2 === 'connected' ? 'bg-green-500/20 text-green-400' :
-              status2 === 'connecting' ? 'bg-yellow-500/20 text-yellow-400' :
+              status2 === 'streaming' ? 'bg-green-500/20 text-green-400' :
+              status2 === 'connecting' || status2 === 'connected' || status2 === 'waiting' ? 'bg-yellow-500/20 text-yellow-400' :
               'bg-red-500/20 text-red-400'
             }`}>
-              <div className={`w-2 h-2 rounded-full ${
-                status2 === 'connected' ? 'bg-green-500' :
-                status2 === 'connecting' ? 'bg-yellow-500 animate-pulse' :
-                'bg-red-500'
-              }`}></div>
+              <span>{getStatusEmoji(status2)}</span>
               <span className="text-xs uppercase font-bold">
-                {status2 === 'connected' ? 'Live' :
+                {status2 === 'streaming' ? 'Live' :
                  status2 === 'connecting' ? 'Connecting' :
+                 status2 === 'connected' || status2 === 'waiting' ? 'Waiting' :
                  'Offline'}
               </span>
             </div>
@@ -331,9 +414,11 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-gray-900 to-orange-900/30 flex items-center justify-center">
               <div className="text-center">
-                <div className="text-8xl mb-4">{status2 === 'connecting' ? '📡' : '🎮'}</div>
+                <div className="text-8xl mb-4">{getStatusEmoji(status2)}</div>
                 <div className="text-xl text-gray-400">
-                  {status2 === 'connecting' ? 'Подключение...' : 'Ожидание стрима'}
+                  {status2 === 'connecting' ? 'Подключение...' : 
+                   status2 === 'connected' || status2 === 'waiting' ? 'Ожидаем стрим' :
+                   'Стример не найден'}
                 </div>
                 <div className="text-gray-500 mt-2 font-mono">{player2?.id}</div>
               </div>
@@ -347,8 +432,16 @@ export function TournamentView({ streamers, onSwitchToViewer, onLeave }: Tournam
         <div className="w-1.5 h-40 bg-gradient-to-b from-cyan-500 via-white to-orange-500 rounded-full shadow-2xl" />
       </div>
 
-      {/* Bottom gradient */}
-      <div className="absolute bottom-0 left-0 right-0 h-40 bg-gradient-to-t from-black/90 to-transparent pointer-events-none z-10" />
+      {/* Bottom gradient + logs */}
+      <div className="absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/90 to-transparent p-4">
+        <div className="max-w-2xl mx-auto">
+          <div className="text-xs font-mono text-gray-600 space-y-0.5">
+            {logs.map((log, i) => (
+              <div key={i}>{log}</div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
