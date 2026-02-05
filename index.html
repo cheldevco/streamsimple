@@ -1,12 +1,1050 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Stream Arena - Турнирный стриминг</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>P2P Stream | PeerJS</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #0a0a0f;
+      color: #e0e0e0;
+      font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 500px;
+      width: 100%;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 300;
+      margin-bottom: 40px;
+      letter-spacing: 2px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .id-section {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 30px;
+      margin-bottom: 30px;
+    }
+
+    .id-label {
+      font-size: 0.85rem;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+      margin-bottom: 15px;
+    }
+
+    .my-id {
+      font-size: 3rem;
+      font-weight: 700;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      letter-spacing: 8px;
+      color: #fff;
+      user-select: all;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .my-id:hover {
+      color: #667eea;
+    }
+
+    .my-id.connecting {
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .connect-section {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 30px;
+      margin-bottom: 30px;
+    }
+
+    .input-group {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 15px;
+    }
+
+    input {
+      flex: 1;
+      padding: 18px 20px;
+      font-size: 1.4rem;
+      font-family: 'SF Mono', monospace;
+      text-align: center;
+      letter-spacing: 5px;
+      text-transform: uppercase;
+      background: rgba(0, 0, 0, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      color: #fff;
+      outline: none;
+      transition: all 0.3s ease;
+    }
+
+    input:focus {
+      border-color: #667eea;
+      box-shadow: 0 0 20px rgba(102, 126, 234, 0.2);
+    }
+
+    input::placeholder {
+      color: #444;
+      letter-spacing: 2px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 20px 30px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-viewer {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      margin-bottom: 15px;
+    }
+
+    .btn-viewer:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 40px rgba(102, 126, 234, 0.4);
+    }
+
+    .btn-streamer {
+      background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+      color: white;
+    }
+
+    .btn-streamer:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 40px rgba(245, 87, 108, 0.4);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none !important;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      margin: 25px 0;
+      color: #444;
+      font-size: 0.8rem;
+      letter-spacing: 3px;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .divider span {
+      padding: 0 15px;
+    }
+
+    /* Status Messages */
+    .status {
+      padding: 15px 20px;
+      border-radius: 10px;
+      margin-top: 20px;
+      font-size: 0.9rem;
+      display: none;
+    }
+
+    .status.visible {
+      display: block;
+    }
+
+    .status.info {
+      background: rgba(102, 126, 234, 0.15);
+      border: 1px solid rgba(102, 126, 234, 0.3);
+      color: #a0b4ff;
+    }
+
+    .status.success {
+      background: rgba(0, 255, 100, 0.1);
+      border: 1px solid rgba(0, 255, 100, 0.3);
+      color: #00ff64;
+    }
+
+    .status.error {
+      background: rgba(255, 70, 70, 0.1);
+      border: 1px solid rgba(255, 70, 70, 0.3);
+      color: #ff6b6b;
+    }
+
+    /* Video Container */
+    .video-container {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #000;
+      z-index: 1000;
+    }
+
+    .video-container.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .video-header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 20px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.8) 0%, transparent 100%);
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .video-title {
+      font-size: 0.9rem;
+      color: #fff;
+      letter-spacing: 2px;
+    }
+
+    .video-stats {
+      font-size: 0.75rem;
+      color: #888;
+      font-family: 'SF Mono', monospace;
+    }
+
+    .btn-close {
+      padding: 10px 20px;
+      background: rgba(255, 70, 70, 0.8);
+      border: none;
+      border-radius: 8px;
+      color: white;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn-close:hover {
+      background: rgba(255, 70, 70, 1);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+
+    /* Preview for streamer */
+    .preview-container {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      width: 320px;
+      height: 180px;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+      border: 2px solid rgba(255, 255, 255, 0.1);
+      z-index: 1001;
+      display: none;
+    }
+
+    .preview-container.active {
+      display: block;
+    }
+
+    .preview-container video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .preview-label {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 5px 10px;
+      background: rgba(245, 87, 108, 0.9);
+      border-radius: 5px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+    }
+
+    /* Connection indicator */
+    .connection-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 8px;
+      animation: blink 1s ease-in-out infinite;
+    }
+
+    .connection-dot.connected {
+      background: #00ff64;
+      box-shadow: 0 0 10px #00ff64;
+      animation: none;
+    }
+
+    .connection-dot.connecting {
+      background: #ffc800;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    /* Copy notification */
+    .copy-toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: rgba(0, 255, 100, 0.9);
+      color: #000;
+      padding: 12px 25px;
+      border-radius: 30px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 2000;
+    }
+
+    .copy-toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+
+    /* Mobile adjustments */
+    @media (max-width: 600px) {
+      .my-id {
+        font-size: 2.2rem;
+        letter-spacing: 5px;
+      }
+
+      .btn {
+        padding: 18px 20px;
+        font-size: 1rem;
+      }
+
+      input {
+        font-size: 1.2rem;
+      }
+
+      .preview-container {
+        width: 200px;
+        height: 112px;
+        bottom: 10px;
+        right: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Main Interface -->
+  <div class="container" id="main-ui">
+    <h1>P2P STREAM</h1>
+
+    <!-- Your ID Section -->
+    <div class="id-section">
+      <div class="id-label">Твой ID</div>
+      <div class="my-id connecting" id="my-id" onclick="copyId()">...</div>
+    </div>
+
+    <!-- Connect Section -->
+    <div class="connect-section">
+      <div class="input-group">
+        <input 
+          type="text" 
+          id="friend-id" 
+          placeholder="ID друга"
+          maxlength="6"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="characters"
+          spellcheck="false"
+        >
+      </div>
+      
+      <button class="btn btn-viewer" id="btn-viewer" onclick="connectAsViewer()" disabled>
+        📺 Подключиться (Я Зритель)
+      </button>
+
+      <div class="divider"><span>ИЛИ</span></div>
+
+      <button class="btn btn-streamer" id="btn-streamer" onclick="startStream()" disabled>
+        🎥 Начать Стрим (Я Стример)
+      </button>
+    </div>
+
+    <!-- Status -->
+    <div class="status" id="status"></div>
+  </div>
+
+  <!-- Video Container (Fullscreen) -->
+  <div class="video-container" id="video-container">
+    <div class="video-header">
+      <div class="video-title">
+        <span class="connection-dot connecting" id="connection-dot"></span>
+        <span id="video-title-text">Подключение...</span>
+      </div>
+      <div class="video-stats" id="video-stats"></div>
+      <button class="btn-close" onclick="disconnect()">✕ Закрыть</button>
+    </div>
+    <video id="remote-video" autoplay playsinline></video>
+  </div>
+
+  <!-- Preview for Streamer -->
+  <div class="preview-container" id="preview-container">
+    <div class="preview-label">● LIVE</div>
+    <video id="preview-video" autoplay muted playsinline></video>
+  </div>
+
+  <!-- Copy Toast -->
+  <div class="copy-toast" id="copy-toast">ID скопирован!</div>
+
+  <!-- PeerJS Library -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+  <script>
+    // ========== CONFIGURATION ==========
+    const CONFIG = {
+      // Video constraints
+      VIDEO_WIDTH: 640,
+      VIDEO_HEIGHT: 360,
+      FRAME_RATE: 15,
+      // Bitrate limit in bps
+      MAX_BITRATE: 400000,
+      // For SDP munging (kbps)
+      SDP_BITRATE_AS: 400,
+      SDP_BITRATE_TIAS: 400000,
+      // Reconnection
+      RECONNECT_DELAY: 3000,
+      STATS_INTERVAL: 2000
+    };
+
+    // ========== GLOBAL STATE ==========
+    let peer = null;
+    let currentCall = null;
+    let localStream = null;
+    let isStreamer = false;
+    let statsInterval = null;
+    let myId = '';
+
+    // ========== DOM ELEMENTS ==========
+    const myIdEl = document.getElementById('my-id');
+    const friendIdInput = document.getElementById('friend-id');
+    const btnViewer = document.getElementById('btn-viewer');
+    const btnStreamer = document.getElementById('btn-streamer');
+    const statusEl = document.getElementById('status');
+    const mainUI = document.getElementById('main-ui');
+    const videoContainer = document.getElementById('video-container');
+    const remoteVideo = document.getElementById('remote-video');
+    const previewContainer = document.getElementById('preview-container');
+    const previewVideo = document.getElementById('preview-video');
+    const connectionDot = document.getElementById('connection-dot');
+    const videoTitleText = document.getElementById('video-title-text');
+    const videoStats = document.getElementById('video-stats');
+    const copyToast = document.getElementById('copy-toast');
+
+    // ========== UTILITY FUNCTIONS ==========
+    
+    // Generate short random ID (4-5 chars)
+    function generateShortId() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excluded confusing chars
+      let id = '';
+      for (let i = 0; i < 5; i++) {
+        id += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return id;
+    }
+
+    // Show status message
+    function setStatus(message, type = 'info') {
+      statusEl.textContent = message;
+      statusEl.className = `status visible ${type}`;
+      console.log(`[STATUS] ${message}`);
+    }
+
+    // Hide status
+    function hideStatus() {
+      statusEl.classList.remove('visible');
+    }
+
+    // Copy ID to clipboard
+    function copyId() {
+      if (myId && myId !== '...') {
+        navigator.clipboard.writeText(myId).then(() => {
+          copyToast.classList.add('show');
+          setTimeout(() => copyToast.classList.remove('show'), 2000);
+        });
+      }
+    }
+
+    // ========== SDP MUNGING ==========
+    function limitBandwidthSDP(sdp) {
+      let modifiedSdp = sdp;
+      
+      // Remove existing bandwidth lines
+      modifiedSdp = modifiedSdp.replace(/b=AS:.*\r\n/g, '');
+      modifiedSdp = modifiedSdp.replace(/b=TIAS:.*\r\n/g, '');
+      modifiedSdp = modifiedSdp.replace(/b=CT:.*\r\n/g, '');
+      
+      // Split into lines
+      const lines = modifiedSdp.split('\r\n');
+      const result = [];
+      
+      for (let i = 0; i < lines.length; i++) {
+        result.push(lines[i]);
+        
+        // Add bandwidth limits after m=video and m=audio lines
+        if (lines[i].startsWith('m=video') || lines[i].startsWith('m=audio')) {
+          // Find the c= line that follows
+          let j = i + 1;
+          while (j < lines.length && !lines[j].startsWith('c=')) {
+            result.push(lines[j]);
+            j++;
+          }
+          if (j < lines.length && lines[j].startsWith('c=')) {
+            result.push(lines[j]);
+            // Insert bandwidth constraints after c= line
+            result.push(`b=AS:${CONFIG.SDP_BITRATE_AS}`);
+            result.push(`b=TIAS:${CONFIG.SDP_BITRATE_TIAS}`);
+            i = j;
+          }
+        }
+      }
+      
+      return result.join('\r\n');
+    }
+
+    // ========== BITRATE LIMITING VIA SENDER PARAMETERS ==========
+    async function applyBitrateLimits(peerConnection) {
+      const senders = peerConnection.getSenders();
+      
+      for (const sender of senders) {
+        if (sender.track && sender.track.kind === 'video') {
+          try {
+            const params = sender.getParameters();
+            
+            if (!params.encodings || params.encodings.length === 0) {
+              params.encodings = [{}];
+            }
+            
+            params.encodings[0].maxBitrate = CONFIG.MAX_BITRATE;
+            params.encodings[0].maxFramerate = CONFIG.FRAME_RATE;
+            
+            // Optionally scale down resolution
+            params.encodings[0].scaleResolutionDownBy = 1.0;
+            
+            await sender.setParameters(params);
+            console.log('[BITRATE] Video bitrate limited to', CONFIG.MAX_BITRATE);
+          } catch (e) {
+            console.warn('[BITRATE] Could not set video parameters:', e);
+          }
+        }
+        
+        if (sender.track && sender.track.kind === 'audio') {
+          try {
+            const params = sender.getParameters();
+            
+            if (!params.encodings || params.encodings.length === 0) {
+              params.encodings = [{}];
+            }
+            
+            // Limit audio to 64kbps
+            params.encodings[0].maxBitrate = 64000;
+            
+            await sender.setParameters(params);
+            console.log('[BITRATE] Audio bitrate limited to 64kbps');
+          } catch (e) {
+            console.warn('[BITRATE] Could not set audio parameters:', e);
+          }
+        }
+      }
+    }
+
+    // ========== AUDIO MIXING ==========
+    async function createMixedStream(displayStream, micStream) {
+      // Create audio context for mixing
+      const audioContext = new AudioContext();
+      const destination = audioContext.createMediaStreamDestination();
+      
+      // Get video track
+      const videoTrack = displayStream.getVideoTracks()[0];
+      
+      // Add system audio if available
+      const systemAudioTracks = displayStream.getAudioTracks();
+      if (systemAudioTracks.length > 0) {
+        const systemSource = audioContext.createMediaStreamSource(
+          new MediaStream([systemAudioTracks[0]])
+        );
+        // System audio at 100% volume
+        const systemGain = audioContext.createGain();
+        systemGain.gain.value = 1.0;
+        systemSource.connect(systemGain);
+        systemGain.connect(destination);
+        console.log('[AUDIO] System audio connected');
+      }
+      
+      // Add microphone audio
+      if (micStream) {
+        const micTracks = micStream.getAudioTracks();
+        if (micTracks.length > 0) {
+          const micSource = audioContext.createMediaStreamSource(micStream);
+          // Microphone at 100% volume
+          const micGain = audioContext.createGain();
+          micGain.gain.value = 1.0;
+          micSource.connect(micGain);
+          micGain.connect(destination);
+          console.log('[AUDIO] Microphone connected');
+        }
+      }
+      
+      // Create final stream
+      const mixedStream = new MediaStream();
+      
+      // Add video track
+      if (videoTrack) {
+        mixedStream.addTrack(videoTrack);
+      }
+      
+      // Add mixed audio tracks
+      destination.stream.getAudioTracks().forEach(track => {
+        mixedStream.addTrack(track);
+      });
+      
+      console.log('[STREAM] Final stream:', 
+        mixedStream.getVideoTracks().length, 'video,',
+        mixedStream.getAudioTracks().length, 'audio'
+      );
+      
+      return mixedStream;
+    }
+
+    // ========== PEER INITIALIZATION ==========
+    function initPeer() {
+      myId = generateShortId();
+      
+      // Create peer with custom ID
+      peer = new Peer(myId, {
+        debug: 2,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' },
+            { urls: 'stun:stun3.l.google.com:19302' },
+            { urls: 'stun:stun4.l.google.com:19302' }
+          ]
+        }
+      });
+
+      peer.on('open', (id) => {
+        console.log('[PEER] Connected with ID:', id);
+        myIdEl.textContent = id;
+        myIdEl.classList.remove('connecting');
+        btnViewer.disabled = false;
+        btnStreamer.disabled = false;
+        hideStatus();
+      });
+
+      peer.on('error', (err) => {
+        console.error('[PEER] Error:', err);
+        
+        if (err.type === 'unavailable-id') {
+          // ID taken, generate new one
+          myId = generateShortId();
+          peer.destroy();
+          setTimeout(initPeer, 500);
+          return;
+        }
+        
+        setStatus(`Ошибка: ${err.type}`, 'error');
+        
+        // Try to reconnect
+        if (err.type === 'disconnected' || err.type === 'network') {
+          setTimeout(initPeer, CONFIG.RECONNECT_DELAY);
+        }
+      });
+
+      peer.on('disconnected', () => {
+        console.log('[PEER] Disconnected, reconnecting...');
+        setStatus('Переподключение...', 'info');
+        peer.reconnect();
+      });
+
+      // Handle incoming calls (for streamer receiving viewer connections)
+      peer.on('call', async (call) => {
+        console.log('[CALL] Incoming from:', call.peer);
+        
+        if (isStreamer && localStream) {
+          // Answer with our stream
+          call.answer(localStream);
+          currentCall = call;
+          
+          // Apply bitrate limits after connection
+          call.on('stream', () => {
+            setStatus(`Зритель ${call.peer} подключен!`, 'success');
+            
+            // Access the peer connection and apply limits
+            setTimeout(() => {
+              if (call.peerConnection) {
+                applyBitrateLimits(call.peerConnection);
+              }
+            }, 1000);
+          });
+          
+          call.on('close', () => {
+            console.log('[CALL] Viewer disconnected');
+            setStatus('Зритель отключился', 'info');
+          });
+          
+          call.on('error', (err) => {
+            console.error('[CALL] Error:', err);
+            setStatus('Ошибка соединения', 'error');
+          });
+        }
+      });
+    }
+
+    // ========== STREAMER LOGIC ==========
+    async function startStream() {
+      setStatus('Запрос доступа к экрану...', 'info');
+      
+      try {
+        // Capture screen with system audio
+        // displaySurface: 'monitor' prompts for full screen
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'monitor',
+            width: { ideal: CONFIG.VIDEO_WIDTH, max: 1280 },
+            height: { ideal: CONFIG.VIDEO_HEIGHT, max: 720 },
+            frameRate: { ideal: CONFIG.FRAME_RATE, max: CONFIG.FRAME_RATE }
+          },
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            sampleRate: 48000
+          },
+          preferCurrentTab: false,
+          selfBrowserSurface: 'exclude',
+          systemAudio: 'include'
+        });
+        
+        console.log('[CAPTURE] Screen captured');
+        console.log('[CAPTURE] Video tracks:', displayStream.getVideoTracks().length);
+        console.log('[CAPTURE] Audio tracks:', displayStream.getAudioTracks().length);
+        
+        // Try to apply constraints to video track
+        const videoTrack = displayStream.getVideoTracks()[0];
+        if (videoTrack) {
+          try {
+            await videoTrack.applyConstraints({
+              width: { ideal: CONFIG.VIDEO_WIDTH },
+              height: { ideal: CONFIG.VIDEO_HEIGHT },
+              frameRate: { ideal: CONFIG.FRAME_RATE, max: CONFIG.FRAME_RATE }
+            });
+            console.log('[CAPTURE] Video constraints applied');
+          } catch (e) {
+            console.warn('[CAPTURE] Could not apply constraints:', e);
+          }
+        }
+        
+        // Capture microphone
+        let micStream = null;
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+          console.log('[CAPTURE] Microphone captured');
+        } catch (micError) {
+          console.warn('[CAPTURE] Microphone not available:', micError.message);
+          setStatus('Микрофон недоступен, только звук системы', 'info');
+        }
+        
+        // Mix audio streams
+        localStream = await createMixedStream(displayStream, micStream);
+        
+        // Handle stream end
+        displayStream.getVideoTracks()[0].onended = () => {
+          console.log('[STREAM] Screen sharing stopped');
+          disconnect();
+        };
+        
+        // Show preview
+        previewVideo.srcObject = localStream;
+        previewContainer.classList.add('active');
+        
+        // Update UI
+        isStreamer = true;
+        btnStreamer.disabled = true;
+        btnViewer.disabled = true;
+        btnStreamer.textContent = '🔴 Стрим активен';
+        
+        setStatus(`Стрим запущен! Твой ID: ${myId}`, 'success');
+        
+        console.log('[STREAM] Waiting for viewers...');
+        
+      } catch (error) {
+        console.error('[CAPTURE] Error:', error);
+        
+        if (error.name === 'NotAllowedError') {
+          setStatus('Доступ к экрану отклонён', 'error');
+        } else {
+          setStatus(`Ошибка: ${error.message}`, 'error');
+        }
+      }
+    }
+
+    // ========== VIEWER LOGIC ==========
+    async function connectAsViewer() {
+      const friendId = friendIdInput.value.trim().toUpperCase();
+      
+      if (!friendId) {
+        setStatus('Введите ID друга', 'error');
+        friendIdInput.focus();
+        return;
+      }
+      
+      if (friendId === myId) {
+        setStatus('Нельзя подключиться к себе', 'error');
+        return;
+      }
+      
+      setStatus(`Подключение к ${friendId}...`, 'info');
+      btnViewer.disabled = true;
+      btnStreamer.disabled = true;
+      
+      try {
+        // Create a MediaStream to send (empty, just for handshake)
+        // Actually, for receiving only, we can pass null or use metadata
+        const call = peer.call(friendId, null, {
+          // We'll receive stream from streamer
+        });
+        
+        if (!call) {
+          throw new Error('Не удалось создать соединение');
+        }
+        
+        currentCall = call;
+        
+        // Show video UI
+        mainUI.style.display = 'none';
+        videoContainer.classList.add('active');
+        videoTitleText.textContent = `Подключение к ${friendId}...`;
+        
+        call.on('stream', (remoteStream) => {
+          console.log('[VIEWER] Received stream');
+          console.log('[VIEWER] Video tracks:', remoteStream.getVideoTracks().length);
+          console.log('[VIEWER] Audio tracks:', remoteStream.getAudioTracks().length);
+          
+          remoteVideo.srcObject = remoteStream;
+          
+          // Update UI
+          connectionDot.classList.remove('connecting');
+          connectionDot.classList.add('connected');
+          videoTitleText.textContent = `Стрим от ${friendId}`;
+          
+          // Start stats collection
+          startStatsCollection(call.peerConnection);
+          
+          // Try to apply bitrate limits on receiver side too
+          if (call.peerConnection) {
+            applyBitrateLimits(call.peerConnection);
+          }
+        });
+        
+        call.on('close', () => {
+          console.log('[VIEWER] Call closed');
+          setStatus('Стрим завершён', 'info');
+          disconnect();
+        });
+        
+        call.on('error', (err) => {
+          console.error('[VIEWER] Call error:', err);
+          setStatus(`Ошибка: ${err.message || err}`, 'error');
+          disconnect();
+        });
+        
+        // Handle no answer timeout
+        setTimeout(() => {
+          if (!remoteVideo.srcObject) {
+            console.log('[VIEWER] Connection timeout');
+            setStatus('Стример не отвечает', 'error');
+            disconnect();
+          }
+        }, 15000);
+        
+      } catch (error) {
+        console.error('[VIEWER] Connection error:', error);
+        setStatus(`Ошибка подключения: ${error.message}`, 'error');
+        btnViewer.disabled = false;
+        btnStreamer.disabled = false;
+      }
+    }
+
+    // ========== STATISTICS ==========
+    function startStatsCollection(peerConnection) {
+      if (statsInterval) {
+        clearInterval(statsInterval);
+      }
+      
+      statsInterval = setInterval(async () => {
+        if (!peerConnection) return;
+        
+        try {
+          const stats = await peerConnection.getStats();
+          let statsText = '';
+          
+          stats.forEach(report => {
+            if (report.type === 'inbound-rtp' && report.kind === 'video') {
+              const bitrate = report.bytesReceived 
+                ? Math.round((report.bytesReceived * 8) / (performance.now() / 1000) / 1000)
+                : 0;
+              const fps = report.framesPerSecond || '?';
+              statsText = `${report.framesReceived || 0} кадров | ${fps} FPS | ~${bitrate} kbps`;
+            }
+            
+            if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+              const rtt = report.currentRoundTripTime 
+                ? Math.round(report.currentRoundTripTime * 1000) 
+                : '?';
+              statsText += ` | RTT: ${rtt}ms`;
+            }
+          });
+          
+          videoStats.textContent = statsText || 'Получение статистики...';
+          
+        } catch (e) {
+          console.error('[STATS] Error:', e);
+        }
+      }, CONFIG.STATS_INTERVAL);
+    }
+
+    // ========== DISCONNECT ==========
+    function disconnect() {
+      // Clear stats
+      if (statsInterval) {
+        clearInterval(statsInterval);
+        statsInterval = null;
+      }
+      
+      // Close call
+      if (currentCall) {
+        currentCall.close();
+        currentCall = null;
+      }
+      
+      // Stop local stream
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+      
+      // Clear videos
+      remoteVideo.srcObject = null;
+      previewVideo.srcObject = null;
+      
+      // Hide video containers
+      videoContainer.classList.remove('active');
+      previewContainer.classList.remove('active');
+      
+      // Show main UI
+      mainUI.style.display = '';
+      
+      // Reset state
+      isStreamer = false;
+      btnViewer.disabled = false;
+      btnStreamer.disabled = false;
+      btnStreamer.textContent = '🎥 Начать Стрим (Я Стример)';
+      
+      // Reset connection indicator
+      connectionDot.classList.remove('connected');
+      connectionDot.classList.add('connecting');
+      
+      hideStatus();
+    }
+
+    // ========== INPUT HANDLING ==========
+    friendIdInput.addEventListener('input', (e) => {
+      e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    });
+
+    friendIdInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') {
+        connectAsViewer();
+      }
+    });
+
+    // ========== CLEANUP ON PAGE UNLOAD ==========
+    window.addEventListener('beforeunload', (e) => {
+      if (localStream || currentCall) {
+        disconnect();
+      }
+    });
+
+    // ========== INITIALIZATION ==========
+    console.log('🎮 P2P Stream (PeerJS) loaded');
+    console.log('📋 Config:', CONFIG);
+    initPeer();
+  </script>
+</body>
 </html>
